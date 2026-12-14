@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunday 2D</title>
+<meta name="claude:search" content="Sunday 2D: visor y editor 2D en línea para planos DWG y DXF, parecido a un CAD sencillo. Se abre un plano, se hace zoom, se apagan capas, se miden distancias y se trazan líneas, polilíneas, rectángulos, círculos, cotas y textos encima, con enganche a puntos y entrada de coordenadas por línea de comandos. Lienzo oscuro tipo AutoCAD con barra de herramientas clara y trazos en naranja; los trazos se guardan y se exportan a DXF.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--bar:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef1);--mute:light-dark(#5d6168,#9aa0a8);--line:light-dark(#cfd1d5,#2d3035);--acc:#ff4f00;--usr:#45c8ff;--cv:#141517}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,sans-serif;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100dvh}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--bar);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--mute)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.k{font:500 11px 'Geist Mono',monospace;opacity:.6;margin-left:6px}
+.mono{font-family:'Geist Mono',monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font:600 17px/1 Geist,sans-serif;margin:0 6px 0 0;letter-spacing:-.01em}
+header h1 b{color:var(--acc);font-weight:600}
+#fname{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 120px}
+.hb{display:flex;gap:6px;flex-wrap:wrap}
+label.btn{display:inline-flex;align-items:center;background:var(--acc);color:#fff;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer;font-weight:500}
+label.btn:focus-within{outline:2px solid var(--ink)}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<header>
+  <h1>Sunday <b>2D</b></h1>
+  <span id="fname">Sin plano abierto</span>
+  <div class="hb">
+    <label class="btn">Abrir DWG / DXF<input id="file" type="file" accept=".dwg,.dxf"></label>
+    <button id="fitb" title="Ver todo (Z)">Ver todo</button>
+    <button id="expT">DXF de trazos</button>
+    <button id="expA">DXF completo</button>
+    <button id="panb" aria-expanded="false">Panel</button>
+  </div>
+</header>
+
+<style>
+nav{display:flex;gap:6px;padding:6px 12px;background:var(--bar);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+nav button{flex:none}
+nav .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
+</style>
+<nav id="tools" aria-label="Herramientas"></nav>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:0}
+#wrap{position:relative;background:var(--cv);overflow:hidden;touch-action:none;min-height:0}
+canvas{display:block;width:100%;height:100%;cursor:crosshair}
+#hint{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#c9ccd1;text-align:center;padding:20px}
+#hint div{max-width:440px;border:1.5px dashed #3a3e45;border-radius:14px;padding:26px 22px;background:#141517cc}
+#hint strong{display:block;font:600 22px/1.2 Geist,sans-serif;color:#fff;margin-bottom:8px}
+#hint p{margin:0;font-size:14px;color:#9aa0a8}
+#wrap.drag #hint div{border-color:var(--acc)}
+#status{position:absolute;left:12px;top:12px;background:#000c;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;display:none;max-width:calc(100% - 24px)}
+#readout{position:absolute;right:10px;bottom:10px;background:#000b;color:#fff;border-radius:8px;padding:8px 10px;font:13px/1.4 'Geist Mono',monospace;display:none;white-space:pre}
+aside{background:var(--bar);border-left:1px solid var(--line);overflow:auto;padding:12px;min-height:0}
+aside h2{font:600 13px Geist,sans-serif;margin:14px 0 6px;color:var(--mute)}
+aside h2:first-child{margin-top:0}
+.row{display:flex;align-items:center;gap:8px;padding:5px 4px;border-radius:6px;font-size:14px;cursor:pointer}
+.row:hover{background:light-dark(#e6e7ea,#26292d)}
+.row.sel{background:light-dark(#ffe3d6,#3a2418)}
+.sw{width:12px;height:12px;border-radius:3px;flex:none;border:1px solid #0003}
+.row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{font:12px 'Geist Mono',monospace;color:var(--mute)}
+.small{font-size:13px;color:var(--mute);margin:4px 0 0}
+#sel{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;display:none}
+#sel input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg);font-size:16px;margin:6px 0}
+#sel .hb button{min-height:36px}
+.grp{font:600 12px Geist,sans-serif;color:var(--ink);margin:10px 4px 2px}
+@media(max-width:900px){main{grid-template-columns:1fr}aside{position:absolute;right:0;top:0;bottom:0;width:min(320px,88vw);z-index:5;display:none;box-shadow:-8px 0 30px #0005}body.panel aside{display:block}main{position:relative}}
+@media(min-width:901px){#panb{display:none}}
+</style>
+<main>
+  <div id="wrap">
+    <canvas id="cv" aria-label="Lienzo de dibujo"></canvas>
+    <div id="hint"><div><strong>Abre un plano DWG o DXF</strong><p>Arrástralo aquí o usa el botón naranja. También puedes empezar a trazar sobre el lienzo vacío.</p></div></div>
+    <div id="status"></div>
+    <div id="readout"></div>
+  </div>
+  <aside id="panel">
+    <h2>Trazos</h2>
+    <div id="trz"><p class="small">Aún no hay trazos.</p></div>
+    <div id="sel">
+      <div id="selInfo" class="mono" style="font-size:13px;white-space:pre-wrap"></div>
+      <label class="small" for="pz">Nombre de pieza</label>
+      <input id="pz" placeholder="Ej. Placa PB-3">
+      <div class="hb"><button id="selZoom">Acercar</button><button id="selDel">Borrar</button><button id="selCopy" style="display:none">Copiar como trazo</button></div>
+    </div>
+    <h2>Capas del plano</h2>
+    <div class="hb" style="margin-bottom:4px"><button id="lAll">Todas</button><button id="lNone">Ninguna</button></div>
+    <div id="lay"><p class="small">Abre un plano para ver sus capas.</p></div>
+    <p class="small" id="dbnote"></p>
+    <p class="small">Lector de DWG: <a href="https://github.com/mlightcad/libredwg-web">libredwg-web</a>, basado en <a href="https://www.gnu.org/software/libredwg/">GNU LibreDWG</a> (licencia GPL v3).</p>
+  </aside>
+</main>
+
+<style>
+footer{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--bar);border-top:1px solid var(--line);flex-wrap:wrap}
+#prompt{font-size:13px;color:var(--mute);flex:1 1 220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmd{flex:1 1 200px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg);font:16px 'Geist Mono',monospace}
+#xy{font:13px 'Geist Mono',monospace;color:var(--mute);min-width:170px;text-align:right}
+</style>
+<footer>
+  <span id="prompt">Mover: arrastra para desplazar, rueda o pellizco para zoom.</span>
+  <input id="cmd" autocomplete="off" spellcheck="false" placeholder="Comando o coordenada (ej. 1500, @300,0, @500<45)" aria-label="Línea de comandos">
+  <button id="snapb" class="on" title="Enganche a puntos (F3)">Enganche</button>
+  <button id="orthob" title="Ortogonal (F8)">Orto</button>
+  <span id="xy">x 0 · y 0</span>
+</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), wrap = $('#wrap');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => { const a = Math.abs(v); return (a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(/\.0+$/, ''); };
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+let W = 1, H = 1, dpr = 1;
+const view = { cx: 500, cy: 300, s: 0.6 };
+let plan = null, planId = null;           // plano cargado
+let lpaths = [], texts = [], pbb = null;  // render
+let snapIdx = null;
+const traces = new Map();                 // id -> datos
+const mine = [];                          // ids creados en esta sesión (deshacer)
+let tool = 'mover', pts = [], cur = null, curSnap = null, ortho = false, snapOn = true, sel = null, selBase = null, txtPt = null, txtH = null;
+let needRedraw = true;
+
+/* ---------- herramientas ---------- */
+const TOOLS = [
+  ['mover','Mover','V'],['medir','Medir','M'],['info','Info','I'],null,
+  ['linea','Línea','L'],['poli','Polilínea','P'],['rect','Rectángulo','R'],['circulo','Círculo','C'],['cota','Cota','D'],['texto','Texto','T'],null,
+  ['borrar','Borrar','E'],['deshacer','Deshacer','Ctrl+Z']
+];
+const PROMPTS = {
+  mover:'Mover: arrastra para desplazar, rueda o pellizco para zoom.',
+  medir:'Medir: toca puntos; se suma la longitud. Esc para reiniciar.',
+  info:'Info: toca una línea del plano o un trazo para ver capa, longitud y área.',
+  linea:'Línea: primer punto. Luego escribe una longitud (ej. 1500) o @dx,dy. Enter termina.',
+  poli:'Polilínea: puntos sucesivos. "c" cierra, Enter o doble toque termina, "u" quita el último.',
+  rect:'Rectángulo: primera esquina, luego la opuesta o @ancho,alto.',
+  circulo:'Círculo: centro, luego un punto del borde o el radio (ej. 250).',
+  cota:'Cota: primer punto, segundo punto, luego la posición de la línea de cota.',
+  texto:'Texto: toca dónde va. Luego escríbelo en la línea de comandos. "h=150" cambia la altura.',
+  borrar:'Borrar: toca un trazo para eliminarlo (el plano original no se borra).'
+};
+$('#tools').innerHTML = TOOLS.map(t => t ? `<button data-t="${t[0]}">${t[1]}<span class="k">${t[2]}</span></button>` : '<span class="sep"></span>').join('');
+$('#tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); });
+function setTool(t) {
+  if (t === 'deshacer') { undo(); return; }
+  tool = t; pts = []; txtPt = null; selBase = null;
+  for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.t === t);
+  $('#prompt').textContent = PROMPTS[t] || '';
+  $('#readout').style.display = 'none';
+  cv.style.cursor = t === 'mover' ? 'grab' : 'crosshair';
+  redraw();
+}
+
+/* ---------- vista ---------- */
+const w2s = (x, y) => [(x - view.cx) * view.s + W / 2, H / 2 - (y - view.cy) * view.s];
+const s2w = (x, y) => [(x - W / 2) / view.s + view.cx, (H / 2 - y) / view.s + view.cy];
+function resize() { const r = wrap.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; W = Math.max(1, r.width); H = Math.max(1, r.height); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); redraw(); }
+const ro = new ResizeObserver(resize); ro.observe(wrap);
+function fit(b) {
+  b = b || plan?.fit || boundsOfTraces() || [0, 0, 1000, 600];
+  const w = Math.max(b[2] - b[0], 1e-6), h = Math.max(b[3] - b[1], 1e-6);
+  view.cx = (b[0] + b[2]) / 2; view.cy = (b[1] + b[3]) / 2; view.s = Math.min(W / w, H / h) * 0.9; redraw();
+}
+function zoomAt(sx, sy, f) { const [x, y] = s2w(sx, sy); view.s = Math.min(1e7, Math.max(1e-7, view.s * f)); const [x2, y2] = s2w(sx, sy); view.cx += x - x2; view.cy += y - y2; redraw(); }
+function redraw() { if (!needRedraw) { needRedraw = true; requestAnimationFrame(draw); } }
+needRedraw = false;
+
+/* ---------- plano: preparar para dibujar ---------- */
+function prepare(p) {
+  plan = p; lpaths = []; texts = [];
+  const n = p.prims.length; pbb = new Float64Array(n * 4);
+  const groups = new Map();
+  p.prims.forEach((q, i) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (q.k === 'T') { x0 = x1 = q.x; y0 = y1 = q.y; texts.push(q); }
+    else for (let j = 0; j < q.p.length; j += 2) { const x = q.p[j], y = q.p[j + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    pbb[i*4] = x0; pbb[i*4+1] = y0; pbb[i*4+2] = x1; pbb[i*4+3] = y1;
+    if (q.k !== 'P' && q.k !== 'F') return;
+    const key = q.l + '|' + q.c + '|' + q.k;
+    let g = groups.get(key); if (!g) { g = { l: q.l, c: q.c, f: q.k === 'F', path: new Path2D() }; groups.set(key, g); }
+    g.path.moveTo(q.p[0], q.p[1]); for (let j = 2; j < q.p.length; j += 2) g.path.lineTo(q.p[j], q.p[j + 1]); if (q.z || q.k === 'F') g.path.closePath();
+  });
+  lpaths = [...groups.values()];
+  buildSnap(); renderLayers();
+  $('#hint').style.display = 'none';
+}
+function buildSnap() {
+  if (!plan) { snapIdx = null; return; }
+  const f = plan.fit, cell = Math.max(f[2] - f[0], f[3] - f[1], 1) / 256, map = new Map();
+  const add = (x, y, k) => { if (!isFinite(x) || !isFinite(y)) return; const key = Math.floor(x / cell) + ',' + Math.floor(y / cell); let a = map.get(key); if (!a) map.set(key, a = []); a.push(x, y, k); };
+  plan.prims.forEach(q => {
+    if (q.k === 'X') { add(q.p[0], q.p[1], 2); return; }
+    if (q.k !== 'P' && q.k !== 'F') return;
+    const p = q.p, m = p.length;
+    add(p[0], p[1], 0); add(p[m - 2], p[m - 1], 0);
+    if (m === 4) add((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, 1);
+    else if (m <= 128) for (let j = 2; j < m - 2; j += 2) add(p[j], p[j + 1], 3);
+  });
+  snapIdx = { cell, map };
+}
+function trSnapPts(t) {
+  const o = [], p = t.p || [];
+  if (t.t === 'circulo') { o.push([p[0][0], p[0][1], 2]); return o; }
+  const q = t.t === 'rect' ? rectPts(p[0], p[1]) : p;
+  q.forEach(v => o.push([v[0], v[1], 0]));
+  for (let i = 0; i + 1 < q.length; i++) o.push([(q[i][0] + q[i+1][0]) / 2, (q[i][1] + q[i+1][1]) / 2, 1]);
+  return o;
+}
+function findSnap(x, y) {
+  if (!snapOn) return null;
+  const r = 12 / view.s; let best = null, bd = r;
+  const test = (px, py, k) => { const d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = [px, py, k]; } };
+  for (const t of traces.values()) if (visibleTrace(t)) for (const s of trSnapPts(t)) test(s[0], s[1], s[2]);
+  pts.forEach(p => test(p[0], p[1], 0));
+  if (snapIdx) {
+    const c = snapIdx.cell, n = Math.ceil(r / c);
+    if (n <= 6) { const cx = Math.floor(x / c), cy = Math.floor(y / c);
+      for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const a = snapIdx.map.get((cx + i) + ',' + (cy + j)); if (a) for (let k = 0; k < a.length; k += 3) { const L = plan.layers; test(a[k], a[k + 1], a[k + 2]); } } }
+  }
+  return best;
+}
+
+/* ---------- dibujo ---------- */
+function draw() {
+  needRedraw = false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#141517'; ctx.fillRect(0, 0, W, H);
+  const s = view.s;
+  if (plan) {
+    ctx.save();
+    ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (W / 2 - view.cx * s), dpr * (H / 2 + view.cy * s));
+    ctx.lineWidth = 1 / s; ctx.lineJoin = 'round';
+    for (const g of lpaths) { if (!plan.layers[g.l]?.on) continue; if (g.f) { ctx.globalAlpha = .35; ctx.fillStyle = g.c; ctx.fill(g.path); ctx.globalAlpha = 1; } else { ctx.strokeStyle = g.c; ctx.stroke(g.path); } }
+    ctx.restore();
+    for (const t of texts) {
+      if (!plan.layers[t.l]?.on) continue;
+      const fs = t.h * s; if (fs < 3) continue;
+      const [sx, sy] = w2s(t.x, t.y), reach = fs * (t.s.length + 2);
+      if (sx < -reach || sx > W + reach || sy < -reach || sy > H + reach) continue;
+      drawText(t.s, sx, sy, fs, t.r, t.c, t.a, t.v);
+    }
+  } else drawGrid();
+  if (selBase != null && plan) hiliteBase(selBase);
+  for (const [id, t] of traces) if (visibleTrace(t)) drawTrace(t, id === sel);
+  drawPreview();
+  if (curSnap) drawSnapMark(curSnap);
+}
+function drawGrid() {
+  const step = Math.pow(10, Math.ceil(Math.log10(60 / view.s)));
+  const [x0, y1] = s2w(0, 0), [x1, y0] = s2w(W, H);
+  ctx.strokeStyle = '#22252a'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { const [sx] = w2s(x, 0); ctx.moveTo(Math.round(sx) + .5, 0); ctx.lineTo(Math.round(sx) + .5, H); }
+  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { const [, sy] = w2s(0, y); ctx.moveTo(0, Math.round(sy) + .5); ctx.lineTo(W, Math.round(sy) + .5); }
+  ctx.stroke();
+}
+function drawText(str, sx, sy, fs, r, color, a, v) {
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(-(r || 0));
+  ctx.fillStyle = color; ctx.font = `${fs}px Geist, Arial, sans-serif`;
+  ctx.textAlign = a === 'c' ? 'center' : a === 'r' ? 'right' : 'left';
+  const lines = String(str).split('\n'), gap = fs * 1.6, n = lines.length;
+  if (v === 't') { ctx.textBaseline = 'top'; lines.forEach((l, i) => ctx.fillText(l, 0, i * gap)); }
+  else if (v === 'm') { ctx.textBaseline = 'middle'; lines.forEach((l, i) => ctx.fillText(l, 0, (i - (n - 1) / 2) * gap)); }
+  else { ctx.textBaseline = 'alphabetic'; lines.forEach((l, i) => ctx.fillText(l, 0, -(n - 1 - i) * gap)); }
+  ctx.restore();
+}
+function rectPts(a, b) { return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]], [a[0], a[1]]]; }
+function trColor(t) { return t.color || (t.por === 'claude' ? '#ff4f00' : '#45c8ff'); }
+function strokePts(q, close) { ctx.beginPath(); q.forEach((v, i) => { const [x, y] = w2s(v[0], v[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (close) ctx.closePath(); ctx.stroke(); }
+function drawTrace(t, on) {
+  const c = trColor(t); ctx.strokeStyle = on ? '#ffffff' : c; ctx.fillStyle = on ? '#ffffff' : c; ctx.lineWidth = on ? 3 : 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const p = t.p || [];
+  if (t.t === 'linea' || t.t === 'poli') strokePts(p, t.cerrada);
+  else if (t.t === 'rect' && p.length > 1) strokePts(rectPts(p[0], p[1]));
+  else if (t.t === 'circulo' && p.length) { const [x, y] = w2s(p[0][0], p[0][1]); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, t.r * view.s), 0, Math.PI * 2); ctx.stroke(); }
+  else if (t.t === 'cota' && p.length > 2) drawDim(p[0], p[1], p[2], c, on);
+  else if (t.t === 'texto' && p.length) { const fs = (t.h || 100) * view.s; if (fs >= 2) { const [x, y] = w2s(p[0][0], p[0][1]); drawText(t.s || '', x, y, fs, t.rot || 0, on ? '#fff' : c, 'l', 'b'); } }
+  if (t.pieza && p.length && t.t !== 'texto') { const [x, y] = w2s(p[0][0], p[0][1]); ctx.font = '600 12px Geist, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(t.pieza, x + 6, y - 6); }
+}
+function drawDim(a, b, o, c, on) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const off = (o[0] - a[0]) * nx + (o[1] - a[1]) * ny;
+  const a2 = [a[0] + nx * off, a[1] + ny * off], b2 = [b[0] + nx * off, b[1] + ny * off];
+  ctx.lineWidth = on ? 2 : 1.3;
+  strokePts([a, a2]); strokePts([b, b2]); strokePts([a2, b2]);
+  const t = 5 / view.s, ux = dx / L, uy = dy / L;
+  for (const p of [a2, b2]) strokePts([[p[0] - (ux + nx) * t, p[1] - (uy + ny) * t], [p[0] + (ux + nx) * t, p[1] + (uy + ny) * t]]);
+  const [mx, my] = w2s((a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2); let ang = Math.atan2(dy, dx); if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+  ctx.save(); ctx.translate(mx, my); ctx.rotate(-ang); ctx.font = '600 13px Geist, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = on ? '#fff' : c; ctx.fillText(fmt(L), 0, -4); ctx.restore();
+}
+function hiliteBase(i) {
+  const q = plan.prims[i]; if (!q?.p) return;
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([6, 4]);
+  const v = []; for (let j = 0; j < q.p.length; j += 2) v.push([q.p[j], q.p[j + 1]]);
+  strokePts(v, q.z); ctx.setLineDash([]);
+}
+function drawPreview() {
+  const c = cur && withOrtho(curSnap ? [curSnap[0], curSnap[1]] : cur);
+  ctx.strokeStyle = '#ff4f00'; ctx.fillStyle = '#ff4f00'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+  if (pts.length && c) {
+    if (tool === 'rect') strokePts(rectPts(pts[0], c));
+    else if (tool === 'circulo') { const [x, y] = w2s(pts[0][0], pts[0][1]); ctx.beginPath(); ctx.arc(x, y, dist(pts[0], c) * view.s, 0, Math.PI * 2); ctx.stroke(); strokePts([pts[0], c]); }
+    else if (tool === 'cota') { ctx.setLineDash([]); if (pts.length === 1) strokePts([pts[0], c]); else drawDim(pts[0], pts[1], c, '#ff4f00'); }
+    else strokePts([...pts, c]);
+  } else if (pts.length > 1) strokePts(pts);
+  ctx.setLineDash([]);
+  if (tool === 'medir' && pts.length) for (const p of pts) { const [x, y] = w2s(p[0], p[1]); ctx.fillRect(x - 3, y - 3, 6, 6); }
+  if (txtPt) { const [x, y] = w2s(txtPt[0], txtPt[1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawSnapMark(s) {
+  const [x, y] = w2s(s[0], s[1]); ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 2; ctx.beginPath();
+  if (s[2] === 0) ctx.rect(x - 6, y - 6, 12, 12);
+  else if (s[2] === 1) { ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y + 6); ctx.lineTo(x - 7, y + 6); ctx.closePath(); }
+  else if (s[2] === 2) ctx.arc(x, y, 7, 0, Math.PI * 2);
+  else { ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 7); ctx.lineTo(x - 7, y); ctx.closePath(); }
+  ctx.stroke();
+}
+
+/* ---------- entrada ---------- */
+function withOrtho(p) { if (!ortho || !pts.length || (curSnap && p[0] === curSnap[0] && p[1] === curSnap[1])) return p; const l = pts[pts.length - 1]; return Math.abs(p[0] - l[0]) >= Math.abs(p[1] - l[1]) ? [p[0], l[1]] : [l[0], p[1]]; }
+const ptrs = new Map(); let drag = null, pinch = null;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; drag = null; return; }
+  drag = { x: e.offsetX, y: e.offsetY, cx: view.cx, cy: view.cy, moved: false, btn: e.button, pan: tool === 'mover' || e.button === 1 };
+  if (tool === 'mover') cv.style.cursor = 'grabbing';
+});
+cv.addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (pinch && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    view.cx -= (m[0] - pinch.m[0]) / view.s; view.cy += (m[1] - pinch.m[1]) / view.s;
+    if (pinch.d > 0) zoomAt(m[0], m[1], d / pinch.d);
+    pinch = { d, m }; return;
+  }
+  if (drag) {
+    const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) drag.moved = true;
+    if (drag.moved && (drag.pan || e.pointerType !== 'mouse' || drag.btn === 1)) { view.cx = drag.cx - dx / view.s; view.cy = drag.cy + dy / view.s; redraw(); return; }
+  }
+  cur = s2w(e.offsetX, e.offsetY);
+  curSnap = (tool === 'mover' || tool === 'info' || tool === 'borrar') ? null : findSnap(cur[0], cur[1]);
+  const p = withOrtho(curSnap ? [curSnap[0], curSnap[1]] : cur);
+  let txt = `x ${fmt(p[0])} · y ${fmt(p[1])}`;
+  if (pts.length) { const l = pts[pts.length - 1]; txt += ` · d ${fmt(dist(l, p))}`; }
+  $('#xy').textContent = txt; redraw();
+});
+function endPtr(e) {
+  ptrs.delete(e.pointerId);
+  if (pinch) { if (ptrs.size < 2) pinch = null; drag = null; return; }
+  const d = drag; drag = null; if (tool === 'mover') cv.style.cursor = 'grab';
+  if (!d || d.moved || e.type === 'pointercancel') return;
+  if (d.btn === 2) { finish(); return; }
+  if (d.btn !== 0) return;
+  const w = s2w(e.offsetX, e.offsetY), s = (tool === 'mover' || tool === 'info' || tool === 'borrar') ? null : findSnap(w[0], w[1]);
+  cur = w; curSnap = s;
+  click(withOrtho(s ? [s[0], s[1]] : w), e.offsetX, e.offsetY);
+}
+cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('pointerleave', () => { if (!drag) { cur = null; curSnap = null; redraw(); } });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('dblclick', () => { if (tool === 'poli' || tool === 'linea') finish(); });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.pow(1.0015, -e.deltaY)); }, { passive: false });
+
+function click(p, sx, sy) {
+  switch (tool) {
+    case 'mover': pickTrace(sx, sy, true); break;
+    case 'info': if (!pickTrace(sx, sy, true)) pickBase(sx, sy); break;
+    case 'borrar': { const id = pickTrace(sx, sy, false); if (id) delTrace(id); break; }
+    case 'medir': pts.push(p); showMeasure(); break;
+    case 'linea': if (pts.length) { addTrace({ t: 'linea', p: [pts[0], p] }); pts = [p]; } else pts = [p]; break;
+    case 'poli': pts.push(p); $('#prompt').textContent = `Polilínea: ${pts.length} punto(s). "c" cierra, Enter termina, "u" quita el último.`; break;
+    case 'rect': if (pts.length) { addTrace({ t: 'rect', p: [pts[0], p] }); pts = []; } else pts = [p]; break;
+    case 'circulo': if (pts.length) { addTrace({ t: 'circulo', p: [pts[0]], r: dist(pts[0], p) }); pts = []; } else pts = [p]; break;
+    case 'cota': pts.push(p); if (pts.length === 3) { addTrace({ t: 'cota', p: pts.slice() }); pts = []; } break;
+    case 'texto': txtPt = p; $('#prompt').textContent = `Escribe el texto y Enter. Altura ${fmt(textH())} (cámbiala con h=150).`; $('#cmd').focus(); break;
+  }
+  redraw();
+}
+function textH() { return txtH || Math.max(1, Math.round(20 / view.s)); }
+function finish() {
+  if (tool === 'poli' && pts.length > 1) addTrace({ t: 'poli', p: pts.slice() });
+  pts = []; txtPt = null; $('#readout').style.display = 'none'; $('#prompt').textContent = PROMPTS[tool] || ''; redraw();
+}
+function showMeasure() {
+  const r = $('#readout'); if (pts.length < 2) { r.style.display = 'none'; return; }
+  let tot = 0; for (let i = 1; i < pts.length; i++) tot += dist(pts[i - 1], pts[i]);
+  const a = pts[pts.length - 2], b = pts[pts.length - 1], ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  r.textContent = `Tramo   ${fmt(dist(a, b))}\nΔx ${fmt(b[0] - a[0])}  Δy ${fmt(b[1] - a[1])}\nÁngulo  ${fmt((ang + 360) % 360)}°` + (pts.length > 2 ? `\nTotal   ${fmt(tot)}` : '');
+  r.style.display = 'block';
+}
+
+/* ---------- línea de comandos ---------- */
+const cmd = $('#cmd');
+const KEYS = { v: 'mover', m: 'medir', i: 'info', l: 'linea', p: 'poli', r: 'rect', c: 'circulo', d: 'cota', t: 'texto', e: 'borrar' };
+cmd.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { cmd.value = ''; cmd.blur(); cancel(); return; }
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); const v = cmd.value.trim(); cmd.value = ''; runCmd(v);
+});
+function parsePt(v) {
+  const last = pts[pts.length - 1];
+  let m;
+  if ((m = v.match(/^@?\s*(-?[\d.]+)\s*<\s*(-?[\d.]+)$/))) { const base = v.startsWith('@') || last ? (last || [0, 0]) : [0, 0]; const L = +m[1], a = +m[2] * Math.PI / 180; return [base[0] + L * Math.cos(a), base[1] + L * Math.sin(a)]; }
+  if ((m = v.match(/^@\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)$/))) { const b = last || [0, 0]; return [b[0] + +m[1], b[1] + +m[2]]; }
+  if ((m = v.match(/^(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)$/))) return [+m[1], +m[2]];
+  if ((m = v.match(/^(-?[\d.]+)$/)) && last) {
+    const L = +m[1], c = cur ? withOrtho(cur) : [last[0] + 1, last[1]]; let dx = c[0] - last[0], dy = c[1] - last[1], n = Math.hypot(dx, dy);
+    if (!n) { dx = 1; dy = 0; n = 1; } return [last[0] + dx / n * L, last[1] + dy / n * L];
+  }
+  return null;
+}
+function runCmd(v) {
+  const lv = v.toLowerCase();
+  if (txtPt) {
+    const m = lv.match(/^h\s*=\s*([\d.]+)$/);
+    if (m) { txtH = +m[1]; $('#prompt').textContent = `Altura ${fmt(txtH)}. Escribe el texto y Enter.`; return; }
+    if (v) addTrace({ t: 'texto', p: [txtPt], s: v.slice(0, 200), h: textH() });
+    txtPt = null; $('#prompt').textContent = PROMPTS.texto; redraw(); return;
+  }
+  if (!v) { finish(); return; }
+  if (lv === 'z' || lv === 'zoom') { fit(); return; }
+  if (lv === 'u') { pts.pop(); redraw(); return; }
+  if (lv === 'c' && tool === 'poli' && pts.length > 2) { addTrace({ t: 'poli', p: pts.slice(), cerrada: true }); pts = []; redraw(); return; }
+  if (tool === 'circulo' && pts.length === 1 && /^[\d.]+$/.test(v)) { addTrace({ t: 'circulo', p: [pts[0]], r: +v }); pts = []; redraw(); return; }
+  if (!pts.length && KEYS[lv]) { setTool(KEYS[lv]); return; }
+  const p = parsePt(v);
+  if (p) { if (tool === 'mover' || tool === 'info' || tool === 'borrar') setTool('linea'); click(p, ...w2s(p[0], p[1])); return; }
+  $('#prompt').textContent = `No entendí "${v}". Usa una longitud, x,y, @dx,dy o @long<ángulo.`;
+}
+function cancel() { pts = []; txtPt = null; sel = null; selBase = null; renderSel(); $('#readout').style.display = 'none'; $('#prompt').textContent = PROMPTS[tool] || ''; redraw(); }
+document.addEventListener('keydown', e => {
+  const inField = e.target.closest('input,textarea,select');
+  if (e.key === 'F3') { e.preventDefault(); toggleSnap(); return; }
+  if (e.key === 'F8') { e.preventDefault(); toggleOrtho(); return; }
+  if (inField) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.key === 'Escape') { cancel(); return; }
+  if (e.key === 'Enter') { finish(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); delTrace(sel); return; }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { cmd.focus(); }
+});
+function toggleSnap() { snapOn = !snapOn; $('#snapb').classList.toggle('on', snapOn); curSnap = null; redraw(); }
+function toggleOrtho() { ortho = !ortho; $('#orthob').classList.toggle('on', ortho); redraw(); }
+$('#snapb').addEventListener('click', toggleSnap); $('#orthob').addEventListener('click', toggleOrtho);
+$('#fitb').addEventListener('click', () => fit());
+$('#panb').addEventListener('click', () => { const on = document.body.classList.toggle('panel'); $('#panb').setAttribute('aria-expanded', on); setTimeout(resize, 0); });
+
+/* ---------- selección ---------- */
+function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
+function traceDist(t, w) {
+  const p = t.p || [];
+  if (t.t === 'circulo') return Math.abs(dist(p[0], w) - t.r);
+  if (t.t === 'texto') return dist(p[0], w);
+  const q = t.t === 'rect' ? rectPts(p[0], p[1]) : t.t === 'cota' ? p.slice(0, 2) : (t.cerrada ? [...p, p[0]] : p);
+  let d = Infinity; for (let i = 0; i + 1 < q.length; i++) d = Math.min(d, segDist(w, q[i], q[i + 1])); return d;
+}
+function pickTrace(sx, sy, select) {
+  const w = s2w(sx, sy), r = 10 / view.s; let best = null, bd = r;
+  for (const [id, t] of traces) if (visibleTrace(t)) { const d = traceDist(t, w); if (d < bd) { bd = d; best = id; } }
+  if (select) { sel = best; selBase = null; renderSel(); renderTraces(); if (best) openPanel(); redraw(); }
+  return best;
+}
+function pickBase(sx, sy) {
+  if (!plan) return;
+  const w = s2w(sx, sy), r = 10 / view.s; let best = null, bd = r;
+  plan.prims.forEach((q, i) => {
+    if (!q.p || q.k === 'X' || !plan.layers[q.l]?.on) return;
+    if (w[0] < pbb[i*4] - r || w[0] > pbb[i*4+2] + r || w[1] < pbb[i*4+1] - r || w[1] > pbb[i*4+3] + r) return;
+    const p = q.p; for (let j = 0; j + 3 < p.length; j += 2) { const d = segDist(w, [p[j], p[j+1]], [p[j+2], p[j+3]]); if (d < bd) { bd = d; best = i; } }
+    if (q.z && p.length > 4) { const d = segDist(w, [p[p.length-2], p[p.length-1]], [p[0], p[1]]); if (d < bd) { bd = d; best = i; } }
+  });
+  sel = null; selBase = best; renderSel(); if (best != null) openPanel(); redraw();
+}
+function openPanel() { if (innerWidth <= 900 && !document.body.classList.contains('panel')) { document.body.classList.add('panel'); $('#panb').setAttribute('aria-expanded', 'true'); } }
+function polyLen(q, closed) { let L = 0; for (let i = 1; i < q.length; i++) L += dist(q[i - 1], q[i]); if (closed && q.length > 2) L += dist(q[q.length - 1], q[0]); return L; }
+function area(q) { let A = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; A += a[0] * b[1] - b[0] * a[1]; } return Math.abs(A / 2); }
+function traceMeasures(t) {
+  const p = t.p || [];
+  if (t.t === 'circulo') return { L: 2 * Math.PI * t.r, A: Math.PI * t.r * t.r, extra: `Radio ${fmt(t.r)} · Ø ${fmt(2 * t.r)}` };
+  if (t.t === 'rect') { const w = Math.abs(p[1][0] - p[0][0]), h = Math.abs(p[1][1] - p[0][1]); return { L: 2 * (w + h), A: w * h, extra: `${fmt(w)} × ${fmt(h)}` }; }
+  if (t.t === 'cota') return { L: dist(p[0], p[1]) };
+  if (t.t === 'texto') return { extra: `"${t.s}" · altura ${fmt(t.h)}` };
+  return { L: polyLen(p, t.cerrada), A: t.cerrada ? area(p) : null };
+}
+const NAMES = { linea: 'Línea', poli: 'Polilínea', rect: 'Rectángulo', circulo: 'Círculo', cota: 'Cota', texto: 'Texto' };
+function renderSel() {
+  const box = $('#sel');
+  if (sel && traces.has(sel)) {
+    const t = traces.get(sel), m = traceMeasures(t);
+    $('#selInfo').textContent = [`${NAMES[t.t] || t.t} · trazado por ${t.por === 'claude' ? 'Claude' : 'ti'}`, m.extra, m.L != null ? `Longitud ${fmt(m.L)}` : '', m.A ? `Área ${fmt(m.A)}` : '', t.nota ? `Nota: ${t.nota}` : ''].filter(Boolean).join('\n');
+    $('#pz').value = t.pieza || ''; $('#pz').disabled = false; $('#selDel').style.display = ''; $('#selCopy').style.display = 'none'; box.style.display = 'block';
+  } else if (selBase != null && plan) {
+    const q = plan.prims[selBase], v = []; for (let j = 0; j < q.p.length; j += 2) v.push([q.p[j], q.p[j + 1]]);
+    const L = polyLen(v, q.z), A = q.z ? area(v) : null;
+    $('#selInfo').textContent = [`Plano · ${q.t || 'entidad'}`, `Capa ${plan.layers[q.l]?.n ?? '?'}`, `Longitud ${fmt(L)}`, A ? `Área ${fmt(A)}` : '', `${v.length} vértices`].filter(Boolean).join('\n');
+    $('#pz').value = ''; $('#pz').disabled = true; $('#selDel').style.display = 'none'; $('#selCopy').style.display = ''; box.style.display = 'block';
+  } else box.style.display = 'none';
+}
+$('#pz').addEventListener('change', () => { if (!sel) return; const t = traces.get(sel); if (!t) return; saveTrace(sel, { ...t, pieza: $('#pz').value.trim().slice(0, 60) }); });
+$('#selDel').addEventListener('click', () => sel && delTrace(sel));
+$('#selZoom').addEventListener('click', () => { const b = sel ? boundsOf(traces.get(sel)) : selBase != null ? [pbb[selBase*4], pbb[selBase*4+1], pbb[selBase*4+2], pbb[selBase*4+3]] : null; if (b) { const m = Math.max(b[2] - b[0], b[3] - b[1], 1) * .3; fit([b[0] - m, b[1] - m, b[2] + m, b[3] + m]); } });
+$('#selCopy').addEventListener('click', () => { if (selBase == null) return; const q = plan.prims[selBase], v = []; for (let j = 0; j < q.p.length; j += 2) v.push([q.p[j], q.p[j + 1]]); addTrace({ t: 'poli', p: v.slice(0, 2000), cerrada: !!q.z }); selBase = null; renderSel(); redraw(); });
+function boundsOf(t) {
+  if (!t) return null; let q = t.p || [];
+  if (t.t === 'circulo') q = [[q[0][0] - t.r, q[0][1] - t.r], [q[0][0] + t.r, q[0][1] + t.r]];
+  let b = [Infinity, Infinity, -Infinity, -Infinity]; for (const v of q) { b[0] = Math.min(b[0], v[0]); b[1] = Math.min(b[1], v[1]); b[2] = Math.max(b[2], v[0]); b[3] = Math.max(b[3], v[1]); }
+  return isFinite(b[0]) ? b : null;
+}
+function boundsOfTraces() { let b = null; for (const t of traces.values()) { if (!visibleTrace(t)) continue; const c = boundsOf(t); if (c) b = b ? [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[2]), Math.max(b[3], c[3])] : c; } return b; }
+
+/* ---------- trazos: guardar ---------- */
+const visibleTrace = t => !t.plano || !planId || t.plano === planId;
+const newId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const R3 = v => Math.round(v * 1000) / 1000;
+function addTrace(t) {
+  const id = newId(); const data = { ...t, p: (t.p || []).map(v => [R3(v[0]), R3(v[1])]), por: 'usuario', plano: planId || '', creado: new Date().toISOString() };
+  if (data.r != null) data.r = R3(data.r);
+  mine.push(id); saveTrace(id, data);
+}
+async function saveTrace(id, data) {
+  traces.set(id, data); renderTraces(); renderSel(); redraw(); saveLocal();
+}
+async function delTrace(id) {
+  traces.delete(id); if (sel === id) sel = null; renderTraces(); renderSel(); redraw(); saveLocal();
+}
+function undo() { while (mine.length) { const id = mine.pop(); if (traces.has(id)) { delTrace(id); return; } } if (pts.length) { pts.pop(); redraw(); } }
+function renderTraces() {
+  const list = [...traces.entries()].filter(([, t]) => visibleTrace(t));
+  if (!list.length) { $('#trz').innerHTML = '<p class="small">Aún no hay trazos. Dibuja con las herramientas o traza una pieza.</p>'; return; }
+  const groups = new Map(); for (const e of list) { const k = e[1].pieza || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+  $('#trz').innerHTML = [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0])).map(([g, arr]) =>
+    `<div class="grp">${esc(g || 'Sin pieza')}</div>` + arr.map(([id, t]) => { const m = traceMeasures(t);
+      return `<div class="row${id === sel ? ' sel' : ''}" data-id="${esc(id)}"><span class="sw" style="background:${esc(trColor(t))}"></span><span class="n">${esc(NAMES[t.t] || t.t)}${t.por === 'claude' ? ' · Claude' : ''}</span><span class="v">${m.L != null ? esc(fmt(m.L)) : ''}</span></div>`; }).join('')).join('');
+}
+$('#trz').addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; sel = r.dataset.id; selBase = null; renderSel(); renderTraces(); redraw(); });
+function renderLayers() {
+  if (!plan) return;
+  const L = plan.layers.map((y, i) => [y, i]).filter(([y]) => y.used);
+  $('#lay').innerHTML = L.map(([y, i]) => `<label class="row"><input type="checkbox" data-l="${i}" ${y.on ? 'checked' : ''}><span class="sw" style="background:${esc(y.c)}"></span><span class="n">${esc(y.n)}</span></label>`).join('') || '<p class="small">El plano no tiene capas con objetos.</p>';
+}
+$('#lay').addEventListener('change', e => { const i = e.target.dataset.l; if (i == null) return; plan.layers[i].on = e.target.checked; redraw(); });
+$('#lAll').addEventListener('click', () => { if (!plan) return; plan.layers.forEach(y => y.on = true); renderLayers(); redraw(); });
+$('#lNone').addEventListener('click', () => { if (!plan) return; plan.layers.forEach(y => y.on = false); renderLayers(); redraw(); });
+
+/* ---------- abrir plano ---------- */
+const st = $('#status');
+function status(t) { st.textContent = t; st.style.display = t ? 'block' : 'none'; }
+function note(t) { status(t); clearTimeout(note.t); note.t = setTimeout(() => status(''), 5000); }
+let libP = null;
+function loadLib() {
+  if (!libP) libP = (async () => {
+    const CDN = 'https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.9.3';
+    const m = await import(CDN + '/dist/libredwg-web.js');
+    const dir = CDN + '/wasm';
+    const lib = await m.LibreDwg.create(dir);
+    const conv = await import(new URL('conv.js', document.baseURI).href);
+    return { lib, T: m.Dwg_File_Type, conv };
+  })();
+  libP.catch(() => { libP = null; });
+  return libP;
+}
+async function openFile(f) {
+  if (!f) return;
+  const ext = f.name.split('.').pop().toLowerCase();
+  if (ext !== 'dwg' && ext !== 'dxf') { note('Solo se abren archivos .dwg o .dxf.'); return; }
+  try {
+    status('Cargando el lector de planos (8 MB, solo la primera vez)…');
+    const { lib, T, conv } = await loadLib();
+    status(`Leyendo ${f.name}…`);
+    const buf = await f.arrayBuffer();
+    await new Promise(r => setTimeout(r, 30));
+    const dw = lib.dwg_read_data(buf, ext === 'dxf' ? T.DXF : T.DWG);
+    if (!dw) throw new Error('lectura');
+    const d = lib.convert(dw); try { lib.dwg_free(dw); } catch (e) {}
+    status('Preparando el dibujo…'); await new Promise(r => setTimeout(r, 30));
+    const p = conv.convert(d);
+    if (!p.prims.length) { note('El plano se leyó pero no tiene objetos 2D en el espacio modelo.'); return; }
+    p.name = f.name; planId = 'local-' + Date.now().toString(36);
+    prepare(p); $('#fname').textContent = f.name; fit(p.fit); renderTraces();
+    status(p.truncated ? 'Plano muy grande: se muestra solo una parte.' : '');
+    if (!p.truncated) note(`${f.name}: ${p.prims.length.toLocaleString('es')} objetos, ${p.layers.filter(y => y.used).length} capas.`);
+    await persist(p);
+  } catch (e) {
+    console.error(e);
+    note('No pude leer ese archivo. Si es un DWG muy nuevo o dañado, guárdalo como DXF o DWG 2018 desde AutoCAD y vuelve a abrirlo.');
+  }
+}
+function idb() { return new Promise((ok, ko) => { const r = indexedDB.open('sunday2d', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
+async function idbSet(k, v) { const d = await idb(); return new Promise((ok, ko) => { const t = d.transaction('k', 'readwrite'); t.objectStore('k').put(v, k); t.oncomplete = ok; t.onerror = () => ko(t.error); }); }
+async function idbGet(k) { const d = await idb(); return new Promise((ok, ko) => { const r = d.transaction('k').objectStore('k').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
+function saveLocal() { try { localStorage.setItem('sunday2d.trazos', JSON.stringify([...traces])); } catch (e) {} }
+async function persist(p) {
+  try { await idbSet('plano', { id: planId, name: p.name, layers: p.layers, prims: p.prims, bounds: p.bounds, fit: p.fit }); }
+  catch (e) { note('El plano se abrió, pero este navegador no lo pudo guardar para la próxima vez.'); }
+}
+$('#file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('drag'); });
+wrap.addEventListener('dragleave', () => wrap.classList.remove('drag'));
+wrap.addEventListener('drop', e => { e.preventDefault(); wrap.classList.remove('drag'); openFile(e.dataTransfer.files[0]); });
+
+/* ---------- exportar DXF ---------- */
+function dxf(includeBase) {
+  const o = ['0','SECTION','2','ENTITIES'];
+  const lay = s => String(s || 'TRAZOS').replace(/[<>\/\\":;?*|=,]/g, '_').slice(0, 60) || 'TRAZOS';
+  const pl = (q, layer, closed, color) => { o.push('0','POLYLINE','8',layer,'66','1','70',closed ? '1' : '0'); if (color) o.push('62', String(color)); q.forEach(v => o.push('0','VERTEX','8',layer,'10',String(v[0]),'20',String(v[1]))); o.push('0','SEQEND','8',layer); };
+  const line = (a, b, layer) => o.push('0','LINE','8',layer,'10',String(a[0]),'20',String(a[1]),'11',String(b[0]),'21',String(b[1]));
+  const txt = (s, x, y, h, layer, r) => o.push('0','TEXT','8',layer,'10',String(x),'20',String(y),'40',String(h),'50',String((r || 0) * 180 / Math.PI),'1',String(s).replace(/\n/g, ' '));
+  if (includeBase && plan) for (const q of plan.prims) {
+    const L = lay(plan.layers[q.l]?.n);
+    if (q.k === 'P' || q.k === 'F') { const v = []; for (let j = 0; j < q.p.length; j += 2) v.push([q.p[j], q.p[j + 1]]); if (v.length === 2) line(v[0], v[1], L); else pl(v, L, q.z || q.k === 'F'); }
+    else if (q.k === 'T') txt(q.s, q.x, q.y, q.h, L, q.r);
+  }
+  for (const t of traces.values()) {
+    if (!visibleTrace(t)) continue;
+    const L = lay(t.pieza ? 'PIEZA_' + t.pieza : t.por === 'claude' ? 'TRAZOS_CLAUDE' : 'TRAZOS'), p = t.p || [];
+    if (t.t === 'linea') line(p[0], p[1], L);
+    else if (t.t === 'poli') pl(p, L, t.cerrada);
+    else if (t.t === 'rect') pl(rectPts(p[0], p[1]).slice(0, 4), L, true);
+    else if (t.t === 'circulo') o.push('0','CIRCLE','8',L,'10',String(p[0][0]),'20',String(p[0][1]),'40',String(t.r));
+    else if (t.t === 'texto') txt(t.s, p[0][0], p[0][1], t.h || 100, L, t.rot);
+    else if (t.t === 'cota') {
+      const [a, b, c] = p, dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, nx = -dy / n, ny = dx / n, off = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny;
+      const a2 = [a[0] + nx * off, a[1] + ny * off], b2 = [b[0] + nx * off, b[1] + ny * off];
+      line(a, a2, L); line(b, b2, L); line(a2, b2, L); txt(fmt(n), (a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2 + n * .01, Math.max(n * .03, 1), L, Math.atan2(dy, dx));
+    }
+  }
+  o.push('0','ENDSEC','0','EOF'); return o.join('\r\n');
+}
+async function exportDxf(all) {
+  const name = ((plan?.name || 'trazos').replace(/\.[^.]+$/, '') + (all ? '-completo' : '-trazos') + '.dxf').replace(/[^\w.\- ]/g, '_');
+  const data = dxf(all);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/dxf' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('#expT').addEventListener('click', () => exportDxf(false));
+$('#expA').addEventListener('click', () => exportDxf(true));
+
+/* ---------- guardado en este navegador ---------- */
+(async () => {
+  $('#dbnote').textContent = 'Los trazos y el último plano se guardan en este navegador. Para pasarlos a otra computadora, exporta a DXF.';
+  try { const t = JSON.parse(localStorage.getItem('sunday2d.trazos') || '[]'); for (const [id, d] of t) traces.set(id, d); } catch (e) {}
+  try { const p = await idbGet('plano'); if (p?.prims?.length) { planId = p.id; prepare(p); $('#fname').textContent = p.name; fit(p.fit); } } catch (e) {}
+  renderTraces(); if (!plan && traces.size) fit(); redraw();
+})();
+
+setTool('mover');
+fit([0, 0, 1000, 600]);
+}
+</script>
+</body>
+</html>
