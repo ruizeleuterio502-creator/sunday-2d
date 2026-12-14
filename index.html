@@ -138,13 +138,13 @@ let needRedraw = true;
 
 /* ---------- herramientas ---------- */
 const TOOLS = [
-  ['mover','Mover','V'],['medir','Medir','M'],['info','Info','I'],null,
+  ['mover','Seleccionar','V'],['medir','Medir','M'],['info','Info','I'],null,
   ['linea','Línea','L'],['poli','Polilínea','P'],['rect','Rectángulo','R'],['circulo','Círculo','C'],['cota','Cota','D'],['texto','Texto','T'],null,
   ['borrar','Borrar','E'],['deshacer','Deshacer','Ctrl+Z']
 ];
 const PROMPTS = {
-  mover:'Mover: arrastra para desplazar, rueda o pellizco para zoom.',
-  medir:'Medir: toca puntos; se suma la longitud. Esc para reiniciar.',
+  mover:'Seleccionar: toca una línea o trazo para ver sus datos. Arrastra para desplazar, rueda o pellizco para zoom.',
+  medir:'Medir: toca puntos; se suma la longitud. Esc reinicia; Esc otra vez sale.',
   info:'Info: toca una línea del plano o un trazo para ver capa, longitud y área.',
   linea:'Línea: primer punto. Luego escribe una longitud (ej. 1500) o @dx,dy. Enter termina.',
   poli:'Polilínea: puntos sucesivos. "c" cierra, Enter o doble toque termina, "u" quita el último.',
@@ -152,15 +152,16 @@ const PROMPTS = {
   circulo:'Círculo: centro, luego un punto del borde o el radio (ej. 250).',
   cota:'Cota: primer punto, segundo punto, luego la posición de la línea de cota.',
   texto:'Texto: toca dónde va. Luego escríbelo en la línea de comandos. "h=150" cambia la altura.',
-  borrar:'Borrar: toca un trazo para eliminarlo (el plano original no se borra).'
+  borrar:'Borrar: toca un trazo para eliminarlo (el plano original no se borra). Esc para salir.'
 };
 $('#tools').innerHTML = TOOLS.map(t => t ? `<button data-t="${t[0]}">${t[1]}<span class="k">${t[2]}</span></button>` : '<span class="sep"></span>').join('');
 $('#tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.t); });
 function setTool(t) {
   if (t === 'deshacer') { undo(); return; }
+  if (t !== tool && tool === 'poli' && pts.length > 1) addTrace({ t: 'poli', p: pts.slice() });
   tool = t; pts = []; txtPt = null; selBase = null;
   for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.t === t);
-  $('#prompt').textContent = PROMPTS[t] || '';
+  $('#prompt').textContent = (PROMPTS[t] || '') + (t !== 'mover' ? '  ·  Esc o clic derecho: salir' : '');
   $('#readout').style.display = 'none';
   cv.style.cursor = t === 'mover' ? 'grab' : 'crosshair';
   redraw();
@@ -375,7 +376,7 @@ function endPtr(e) {
   if (pinch) { if (ptrs.size < 2) pinch = null; drag = null; return; }
   const d = drag; drag = null; if (tool === 'mover') cv.style.cursor = 'grab';
   if (!d || d.moved || e.type === 'pointercancel') return;
-  if (d.btn === 2) { finish(); return; }
+  if (d.btn === 2) { if (!pts.length && !txtPt && tool !== 'mover') setTool('mover'); else finish(); return; }
   if (d.btn !== 0) return;
   const w = s2w(e.offsetX, e.offsetY), s = (tool === 'mover' || tool === 'info' || tool === 'borrar') ? null : findSnap(w[0], w[1]);
   cur = w; curSnap = s;
@@ -389,7 +390,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offs
 
 function click(p, sx, sy) {
   switch (tool) {
-    case 'mover': pickTrace(sx, sy, true); break;
+    case 'mover': if (!pickTrace(sx, sy, true)) pickBase(sx, sy); break;
     case 'info': if (!pickTrace(sx, sy, true)) pickBase(sx, sy); break;
     case 'borrar': { const id = pickTrace(sx, sy, false); if (id) delTrace(id); break; }
     case 'medir': pts.push(p); showMeasure(); break;
@@ -453,7 +454,7 @@ function runCmd(v) {
   if (p) { if (tool === 'mover' || tool === 'info' || tool === 'borrar') setTool('linea'); click(p, ...w2s(p[0], p[1])); return; }
   $('#prompt').textContent = `No entendí "${v}". Usa una longitud, x,y, @dx,dy o @long<ángulo.`;
 }
-function cancel() { pts = []; txtPt = null; sel = null; selBase = null; renderSel(); $('#readout').style.display = 'none'; $('#prompt').textContent = PROMPTS[tool] || ''; redraw(); }
+function cancel() { const busy = pts.length || txtPt; if (!busy && tool !== 'mover' && tool !== 'info') { setTool('mover'); return; } pts = []; txtPt = null; if (!busy) { sel = null; selBase = null; } renderSel(); $('#readout').style.display = 'none'; $('#prompt').textContent = PROMPTS[tool] || ''; redraw(); }
 document.addEventListener('keydown', e => {
   const inField = e.target.closest('input,textarea,select');
   if (e.key === 'F3') { e.preventDefault(); toggleSnap(); return; }
