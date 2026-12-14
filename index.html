@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:osifont;src:url(osifont.ttf) format('truetype');font-display:swap}
 :root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--bar:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#eceef1);--mute:light-dark(#5d6168,#9aa0a8);--line:light-dark(#cfd1d5,#2d3035);--acc:#ff4f00;--usr:#45c8ff;--cv:#141517}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -128,7 +129,7 @@ const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 let W = 1, H = 1, dpr = 1;
 const view = { cx: 500, cy: 300, s: 0.6 };
 let plan = null, planId = null;           // plano cargado
-let lpaths = [], texts = [], pbb = null;  // render
+let lpaths = [], texts = [], dots = [], inf = [], pbb = null;  // render
 let snapIdx = null;
 const traces = new Map();                 // id -> datos
 const mine = [];                          // ids creados en esta sesión (deshacer)
@@ -181,17 +182,17 @@ needRedraw = false;
 
 /* ---------- plano: preparar para dibujar ---------- */
 function prepare(p) {
-  plan = p; lpaths = []; texts = [];
+  plan = p; lpaths = []; texts = []; dots = []; inf = [];
   const n = p.prims.length; pbb = new Float64Array(n * 4);
   const groups = new Map();
   p.prims.forEach((q, i) => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    if (q.k === 'T') { x0 = x1 = q.x; y0 = y1 = q.y; texts.push(q); }
+    if (q.k === 'T' || q.k === 'D' || q.k === 'I') { x0 = x1 = q.x; y0 = y1 = q.y; (q.k === 'T' ? texts : q.k === 'D' ? dots : inf).push(q); }
     else for (let j = 0; j < q.p.length; j += 2) { const x = q.p[j], y = q.p[j + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     pbb[i*4] = x0; pbb[i*4+1] = y0; pbb[i*4+2] = x1; pbb[i*4+3] = y1;
     if (q.k !== 'P' && q.k !== 'F') return;
-    const key = q.l + '|' + q.c + '|' + q.k;
-    let g = groups.get(key); if (!g) { g = { l: q.l, c: q.c, f: q.k === 'F', path: new Path2D() }; groups.set(key, g); }
+    const key = q.l + '|' + q.c + '|' + q.k + '|' + (q.d ? q.d.join(',') : '') + '|' + (q.w || 0);
+    let g = groups.get(key); if (!g) { g = { l: q.l, c: q.c, f: q.k === 'F', d: q.d || null, dl: q.d ? q.d.reduce((a, b) => a + b, 0) : 0, w: q.w || 0, path: new Path2D() }; groups.set(key, g); }
     g.path.moveTo(q.p[0], q.p[1]); for (let j = 2; j < q.p.length; j += 2) g.path.lineTo(q.p[j], q.p[j + 1]); if (q.z || q.k === 'F') g.path.closePath();
   });
   lpaths = [...groups.values()];
@@ -204,6 +205,7 @@ function buildSnap() {
   const add = (x, y, k) => { if (!isFinite(x) || !isFinite(y)) return; const key = Math.floor(x / cell) + ',' + Math.floor(y / cell); let a = map.get(key); if (!a) map.set(key, a = []); a.push(x, y, k); };
   plan.prims.forEach(q => {
     if (q.k === 'X') { add(q.p[0], q.p[1], 2); return; }
+    if (q.k === 'D') { add(q.x, q.y, 0); return; }
     if (q.k !== 'P' && q.k !== 'F') return;
     const p = q.p, m = p.length;
     add(p[0], p[1], 0); add(p[m - 2], p[m - 1], 0);
@@ -244,15 +246,24 @@ function draw() {
     ctx.save();
     ctx.setTransform(dpr * s, 0, 0, -dpr * s, dpr * (W / 2 - view.cx * s), dpr * (H / 2 + view.cy * s));
     ctx.lineWidth = 1 / s; ctx.lineJoin = 'round';
-    for (const g of lpaths) { if (!plan.layers[g.l]?.on) continue; if (g.f) { ctx.globalAlpha = .35; ctx.fillStyle = g.c; ctx.fill(g.path); ctx.globalAlpha = 1; } else { ctx.strokeStyle = g.c; ctx.stroke(g.path); } }
+    for (const g of lpaths) {
+      if (!plan.layers[g.l]?.on) continue;
+      if (g.f) { ctx.globalAlpha = .35; ctx.fillStyle = g.c; ctx.fill(g.path); ctx.globalAlpha = 1; continue; }
+      ctx.lineWidth = (g.w > 25 ? Math.min(6, Math.max(1.5, g.w / 25)) : 1) / s;
+      if (g.d && g.dl * s > 4) ctx.setLineDash(g.d.map(v => v || 1.2 / s)); else ctx.setLineDash([]);
+      ctx.strokeStyle = g.c; ctx.stroke(g.path);
+    }
+    ctx.setLineDash([]);
     ctx.restore();
     for (const t of texts) {
       if (!plan.layers[t.l]?.on) continue;
       const fs = t.h * s; if (fs < 3) continue;
       const [sx, sy] = w2s(t.x, t.y), reach = fs * (t.s.length + 2);
       if (sx < -reach || sx > W + reach || sy < -reach || sy > H + reach) continue;
-      drawText(t.s, sx, sy, fs, t.r, t.c, t.a, t.v);
+      drawText(t.s, sx, sy, fs, t.r, t.c, t.a, t.v, t.f, t.w, t.o);
     }
+    for (const q of dots) { if (!plan.layers[q.l]?.on) continue; const [x, y] = w2s(q.x, q.y); if (x < -5 || y < -5 || x > W + 5 || y > H + 5) continue; ctx.fillStyle = q.c; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    for (const q of inf) { if (!plan.layers[q.l]?.on) continue; const L = (W + H) / s * 2 + Math.hypot(q.x - view.cx, q.y - view.cy); ctx.strokeStyle = q.c; ctx.lineWidth = 1; strokePts([q.ray ? [q.x, q.y] : [q.x - q.dx * L, q.y - q.dy * L], [q.x + q.dx * L, q.y + q.dy * L]]); }
   } else drawGrid();
   if (selBase != null && plan) hiliteBase(selBase);
   for (const [id, t] of traces) if (visibleTrace(t)) drawTrace(t, id === sel);
@@ -267,9 +278,10 @@ function drawGrid() {
   for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { const [, sy] = w2s(0, y); ctx.moveTo(0, Math.round(sy) + .5); ctx.lineTo(W, Math.round(sy) + .5); }
   ctx.stroke();
 }
-function drawText(str, sx, sy, fs, r, color, a, v) {
+function drawText(str, sx, sy, fs, r, color, a, v, fam, wf, ob) {
   ctx.save(); ctx.translate(sx, sy); ctx.rotate(-(r || 0));
-  ctx.fillStyle = color; ctx.font = `${fs}px Geist, Arial, sans-serif`;
+  if (wf && wf !== 1) ctx.scale(wf, 1); if (ob) ctx.transform(1, 0, -Math.tan(ob), 1, 0, 0);
+  ctx.fillStyle = color; ctx.font = `${fs}px ${fam && fam !== 'osifont' ? '"' + fam.replace(/["\\]/g, '') + '", ' : ''}osifont, Arial, sans-serif`;
   ctx.textAlign = a === 'c' ? 'center' : a === 'r' ? 'right' : 'left';
   const lines = String(str).split('\n'), gap = fs * 1.6, n = lines.length;
   if (v === 't') { ctx.textBaseline = 'top'; lines.forEach((l, i) => ctx.fillText(l, 0, i * gap)); }
@@ -623,6 +635,7 @@ function dxf(includeBase) {
     const L = lay(plan.layers[q.l]?.n);
     if (q.k === 'P' || q.k === 'F') { const v = []; for (let j = 0; j < q.p.length; j += 2) v.push([q.p[j], q.p[j + 1]]); if (v.length === 2) line(v[0], v[1], L); else pl(v, L, q.z || q.k === 'F'); }
     else if (q.k === 'T') txt(q.s, q.x, q.y, q.h, L, q.r);
+    else if (q.k === 'D') o.push('0','POINT','8',L,'10',String(q.x),'20',String(q.y));
   }
   for (const t of traces.values()) {
     if (!visibleTrace(t)) continue;
@@ -656,6 +669,7 @@ $('#expA').addEventListener('click', () => exportDxf(true));
   renderTraces(); if (!plan && traces.size) fit(); redraw();
 })();
 
+try { document.fonts.load('20px osifont').then(redraw, () => {}); } catch (e) {}
 setTool('mover');
 fit([0, 0, 1000, 600]);
 }
